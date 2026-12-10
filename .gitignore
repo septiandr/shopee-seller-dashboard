@@ -1,9 +1,13 @@
 # Database & Sales data (protect customer privacy)
 *.db
 *.db-journal
+*.db-shm
+*.db-wal
+*.db.bak
 *.sqlite3
 *.xlsx
 *.csv
+config.json
 
 # Data folders
 iklan/*

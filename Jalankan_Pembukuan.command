@@ -1,20 +1,18 @@
 #!/bin/bash
 cd "$(dirname "$0")"
+export PATH="$HOME/.bun/bin:$PATH"
 
 clear
 echo "=========================================================="
-echo "   SISTEM PEMBUKUAN SHOPEE - COVER KNALPOT & BAUT"
+echo "   SISTEM PEMBUKUAN SHOPEE - REACT + BUN"
 echo "=========================================================="
 echo ""
 echo "Sinkronisasi otomatis dengan folder:"
 echo "-> /Users/risanggalih/Downloads/penjualan"
 echo ""
 
-# Jalankan import awal
-python3 importer.py
+bun run build >/dev/null 2>&1
 
-# Buka browser
 sleep 1 && open "http://localhost:8000" &
 
-# Jalankan server
-python3 -m uvicorn server:app --host 127.0.0.1 --port 8000
+bun server/index.ts

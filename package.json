@@ -1,16 +1,35 @@
 {
-  "name": "shopee-ledger-astro",
-  "version": "1.0.0",
+  "name": "shopee-ledger-react-bun",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "dev": "bun --bun astro dev --port 4321",
-    "build": "bun --bun astro build",
-    "preview": "bun --bun astro preview --port 4321"
+    "dev": "bunx --bun vite",
+    "build": "bunx --bun vite build",
+    "preview": "bunx --bun vite preview",
+    "server": "bun --watch server/index.ts",
+    "start": "bun server/index.ts",
+    "sync": "bun server/sync.ts",
+    "typecheck": "bunx tsc --noEmit"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "^7.4.13",
-    "lucide-astro": "^0.556.0",
-    "tailwindcss": "^4.3.5"
+    "@types/bun": "^1.4.5",
+    "@types/pdf-parse": "^1.1.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "chart.js": "^4.6.2",
+    "lucide-react": "^1.88.0",
+    "pdf-lib": "^1.17.1",
+    "pdf-parse": "^2.4.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "xlsx": "^0.18.5"
   }
 }
