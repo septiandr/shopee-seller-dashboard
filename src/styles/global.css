@@ -7,108 +7,77 @@
     --card-border: #E2E8F0;
     --text-main: #0F172A;
     --text-muted: #64748B;
-    --accent-amber: #F59E0B;
+    --accent-primary: #0F172A;
+    --accent-indigo: #4F46E5;
     --emerald-profit: #059669;
     --rose-deduct: #E11D48;
 
-    /* better-ui: Exact 3-layer transparent elevation shadows */
-    --shadow-border:
-      0px 0px 0px 1px rgba(15, 23, 42, 0.05),
-      0px 1px 2px -1px rgba(15, 23, 42, 0.06),
-      0px 2px 4px 0px rgba(15, 23, 42, 0.04);
-    --shadow-card:
-      0px 0px 0px 1px rgba(15, 23, 42, 0.06),
-      0px 1px 3px 0px rgba(15, 23, 42, 0.05),
-      0px 6px 16px -2px rgba(15, 23, 42, 0.03);
-    --shadow-card-hover:
-      0px 0px 0px 1px rgba(15, 23, 42, 0.09),
-      0px 2px 6px 0px rgba(15, 23, 42, 0.07),
-      0px 10px 24px -4px rgba(15, 23, 42, 0.06);
-    --shadow-modal:
-      0px 0px 0px 1px rgba(15, 23, 42, 0.08),
-      0 20px 25px -5px rgba(15, 23, 42, 0.12),
-      0 10px 10px -5px rgba(15, 23, 42, 0.04);
+    --shadow-card: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
+    --shadow-card-hover: 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+    --shadow-modal: 0 20px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.06);
   }
 
   body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: #F8FAFC;
     color: #0F172A;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.012em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 }
 
 .font-mono-num {
-  font-family: 'Space Grotesk', monospace;
+  font-family: 'Space Grotesk', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* Clean Light Surfaces (better-ui + Modern Aesthetics) */
 .card-clean {
   background: #FFFFFF;
-  border: 1px solid rgba(226, 232, 240, 0.85);
-  border-radius: 1.125rem;
-  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.03), 0 4px 14px -2px rgba(15, 23, 42, 0.03);
-  transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms ease-out;
+  border: 1px solid #E2E8F0;
+  border-radius: 0.875rem;
+  box-shadow: var(--shadow-card);
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
 }
-@media (hover: hover) {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .card-clean:hover {
-    transform: translateY(-1.5px);
-    border-color: rgba(203, 213, 225, 0.95);
-    box-shadow: 0 4px 8px -1px rgba(15, 23, 42, 0.05), 0 12px 24px -4px rgba(15, 23, 42, 0.06);
+    border-color: #CBD5E1;
+    box-shadow: var(--shadow-card-hover);
   }
 }
 
 .card-hero-light {
-  background: linear-gradient(135deg, #FFFFFF 0%, #FEF9C3 60%, #FEF08A 100%);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  border-radius: 1.125rem;
-  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.15), 0 6px 18px -2px rgba(245, 158, 11, 0.15);
-  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
-}
-@media (hover: hover) {
-  .card-hero-light:hover {
-    transform: translateY(-1.5px);
-    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25), 0 8px 24px -2px rgba(245, 158, 11, 0.22);
-  }
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-left: 3px solid #059669;
+  border-radius: 0.875rem;
+  box-shadow: var(--shadow-card);
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
 }
 
 .card-ribbon-light {
   background: #FFFFFF;
-  border: 1px solid rgba(226, 232, 240, 0.85);
-  border-radius: 1rem;
-  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
-  transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms ease-out;
-}
-@media (hover: hover) {
-  .card-ribbon-light:hover {
-    transform: translateY(-1px);
-    border-color: rgba(245, 158, 11, 0.4);
-    box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.06);
-  }
+  border: 1px solid #E2E8F0;
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-card);
 }
 
-/* Tactile Buttons (better-ui exact scale 0.96 & 150ms ease-out) */
 .btn-tactile {
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   cursor: pointer;
-  transition: transform 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;
+  transition: transform 120ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
 }
 @media (prefers-reduced-motion: no-preference) {
   .btn-tactile:not(:disabled):active {
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
 }
 
-/* Overscroll containment (better-ui) */
 .modal-contain {
   overscroll-behavior: contain;
 }
 
-/* Custom Light Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -124,7 +93,6 @@
   background: #94A3B8;
 }
 
-/* Accessibility: Reduced Motion (better-ui) */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
     animation-duration: 0.01ms !important;

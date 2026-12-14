@@ -139,7 +139,7 @@ export function BookkeepingTab({
             <div className="text-xl font-black font-mono-num tracking-tight text-slate-800">
               -{formatIDR(pnl?.total_hpp)}
             </div>
-            <p className="text-[10px] text-slate-500 mt-1">Cover Rp 6k + Baut Rp 2k</p>
+            <p className="text-[10px] text-slate-500 mt-1">Cover + Baut/Mur (Sesuai HPP)</p>
           </div>
         </div>
 
@@ -200,6 +200,26 @@ export function BookkeepingTab({
         </div>
       </section>
 
+      {/* P&L Waterfall Formula Strip */}
+      <div className="px-4 py-2.5 rounded-xl bg-white border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-slate-600">
+        <span className="font-sans font-bold text-slate-500 uppercase tracking-wider text-[10px]">Alur Hitung P&amp;L:</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-bold text-slate-900">{formatIDR(pnl?.total_omzet)}</span>
+          <span className="text-slate-400">−</span>
+          <span className="font-semibold text-rose-600">{formatIDR(pnl?.total_deductions)}</span>
+          <span className="text-slate-400">−</span>
+          <span className="font-semibold text-slate-700">{formatIDR(pnl?.total_hpp)}</span>
+          <span className="text-slate-400">=</span>
+          <span className="font-bold text-blue-700">{formatIDR(pnl?.gross_profit)}</span>
+          <span className="text-slate-400">−</span>
+          <span className="font-semibold text-amber-700">{formatIDR(pnl?.total_extra_expenses)}</span>
+          <span className="text-slate-400">=</span>
+          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-black">
+            {formatIDR(pnl?.net_business_profit)}
+          </span>
+        </div>
+      </div>
+
       {/* Sold Items & Transactions */}
       <section className="card-clean overflow-hidden shadow-sm">
         <div className="px-5 py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
@@ -223,7 +243,7 @@ export function BookkeepingTab({
               <button
                 type="button"
                 onClick={() => setItemView("summary")}
-                className={`px-3 py-1 rounded-lg transition-all ${
+                className={`px-3 py-1 rounded-lg transition-colors ${
                   itemView === "summary" ? "bg-white text-slate-900 shadow-xs font-bold" : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -232,7 +252,7 @@ export function BookkeepingTab({
               <button
                 type="button"
                 onClick={() => setItemView("transactions")}
-                className={`px-3 py-1 rounded-lg transition-all ${
+                className={`px-3 py-1 rounded-lg transition-colors ${
                   itemView === "transactions"
                     ? "bg-white text-slate-900 shadow-xs font-bold"
                     : "text-slate-600 hover:text-slate-900"

@@ -282,6 +282,15 @@ export interface AppSettings {
   shopee_env?: "sandbox" | "live";
 }
 
+export interface ShopeeShopInfo {
+  shop_id: string;
+  shop_name: string | null;
+  env: "sandbox" | "live";
+  token_valid: boolean;
+  updated_at: string | null;
+  is_active?: number;
+}
+
 export interface ShopeeStatusResponse {
   configured: boolean;
   env: "sandbox" | "live";
@@ -292,6 +301,7 @@ export interface ShopeeStatusResponse {
   shop_name: string | null;
   token_valid: boolean;
   updated_at: string | null;
+  shops?: ShopeeShopInfo[];
 }
 
 export interface ResiFileInfo {
@@ -302,6 +312,9 @@ export interface ResiFileInfo {
   pages: number;
   size_kb: number;
   mtime: string;
+  is_duplicate?: boolean;
+  duplicate_count?: number;
+  duplicate_details?: string[];
 }
 
 export interface ResiStatusResponse {
@@ -327,5 +340,39 @@ export interface ResiScanResponse {
     is_duplicate: boolean;
     duplicate_reason: string;
     other_file_match: string;
+    history_match?: string;
   }[];
+}
+
+export interface ResiPrintHistoryItem {
+  id: number;
+  tracking_no: string;
+  order_no: string;
+  recipient: string;
+  filename: string;
+  page_num: number;
+  printed_at: string;
+  deleted_after_print: number;
+  print_count: number;
+  is_double: boolean;
+}
+
+export interface ResiDoubleSummary {
+  tracking_no: string;
+  order_no: string;
+  recipient: string;
+  count: number;
+  printed_times: string[];
+  filenames: string[];
+}
+
+export interface ResiHistoryResponse {
+  status: string;
+  days: number;
+  retention_days: number;
+  total_prints: number;
+  unique_resi: number;
+  double_count: number;
+  doubles: ResiDoubleSummary[];
+  items: ResiPrintHistoryItem[];
 }

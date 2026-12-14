@@ -5,6 +5,8 @@ import { OrdersTab, type OrdersFilterState } from "./components/OrdersTab";
 import { BookkeepingTab, type ExpenseFilterState } from "./components/BookkeepingTab";
 import { AdsTab } from "./components/AdsTab";
 import { DetailModal, ExpenseModal, ResiModal, SettingsModal } from "./components/Modals";
+import { ProductConverterModal } from "./components/ProductConverterModal";
+import { BulkPrintPreviewModal } from "./components/BulkPrintPreviewModal";
 import { PrintResiPage } from "./pages/PrintResiPage";
 import { ThermalCardPage } from "./pages/ThermalCardPage";
 import { apiJson } from "./lib/api";
@@ -66,8 +68,10 @@ function DashboardApp() {
   const [syncingLive, setSyncingLive] = useState(false);
   const [shippingBulk, setShippingBulk] = useState(false);
   const [shopeeStatus, setShopeeStatus] = useState<ShopeeStatusResponse | null>(null);
+  const [selectedShopId, setSelectedShopId] = useState<string>("all");
   const [detailOrder, setDetailOrder] = useState<OrderRecord | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [productConverterOpen, setProductConverterOpen] = useState(false);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<ExpenseRecord | null>(null);
@@ -79,8 +83,10 @@ function DashboardApp() {
   const [resiLoading, setResiLoading] = useState(false);
   const [includeCard, setIncludeCard] = useState(true);
   const [autoDeleteResi, setAutoDeleteResi] = useState(true);
-  const [resiThreshold, setResiThreshold] = useState(180);
+  const [resiThreshold, setResiThreshold] = useState(150);
   const [printingFile, setPrintingFile] = useState<string | null>(null);
+  const [bulkPreviewFiles, setBulkPreviewFiles] = useState<string[]>([]);
+  const [bulkPrinting, setBulkPrinting] = useState(false);
 
   const showToast = useCallback((message: string, type: ToastItem["type"] = "info") => {
     const id = Date.now() + Math.random();
@@ -108,6 +114,7 @@ function DashboardApp() {
       model: orderFilters.model,
       province: orderFilters.province,
       status: orderFilters.status,
+      shop_id: selectedShopId,
       search: debouncedSearch,
       page: String(orderFilters.page),
       limit: "50",
@@ -116,6 +123,7 @@ function DashboardApp() {
       period: orderFilters.period,
       status: orderFilters.status,
       province: orderFilters.province,
+      shop_id: selectedShopId,
     });
     try {
       const [s, c, o] = await Promise.all([
@@ -129,17 +137,18 @@ function DashboardApp() {
     } catch (err) {
       showToast(`Gagal memuat data pesanan: ${String(err)}`, "error");
     }
-  }, [orderFilters.period, orderFilters.bolt, orderFilters.model, orderFilters.province, orderFilters.status, orderFilters.page, debouncedSearch, showToast]);
+  }, [orderFilters.period, orderFilters.bolt, orderFilters.model, orderFilters.province, orderFilters.status, orderFilters.page, selectedShopId, debouncedSearch, showToast]);
 
   const loadBookkeepingSection = useCallback(async () => {
     const q = new URLSearchParams({
       period: expenseFilters.period,
       category: expenseFilters.category,
+      shop_id: selectedShopId,
       search: debouncedExpSearch,
     });
     try {
       const [pnl, exp] = await Promise.all([
-        apiJson<PnlResponse>(`/api/bookkeeping/pnl?period=${expenseFilters.period}`),
+        apiJson<PnlResponse>(`/api/bookkeeping/pnl?period=${expenseFilters.period}&shop_id=${encodeURIComponent(selectedShopId)}`),
         apiJson<ExpensesResponse>(`/api/expenses?${q}`),
       ]);
       setPnlData(pnl);
@@ -147,14 +156,14 @@ function DashboardApp() {
     } catch (err) {
       showToast(`Gagal memuat pembukuan: ${String(err)}`, "error");
     }
-  }, [expenseFilters.period, expenseFilters.category, debouncedExpSearch, showToast]);
+  }, [expenseFilters.period, expenseFilters.category, selectedShopId, debouncedExpSearch, showToast]);
 
   const loadAdsSection = useCallback(async () => {
     try {
       const [st, hist, ch] = await Promise.all([
-        apiJson<AdsStatsResponse>("/api/ads/stats"),
-        apiJson<AdsHistoryResponse>(`/api/ads/history?period=${encodeURIComponent(adsPeriod)}`),
-        apiJson<AdsChartsResponse>("/api/ads/charts"),
+        apiJson<AdsStatsResponse>(`/api/ads/stats?shop_id=${encodeURIComponent(selectedShopId)}`),
+        apiJson<AdsHistoryResponse>(`/api/ads/history?period=${encodeURIComponent(adsPeriod)}&shop_id=${encodeURIComponent(selectedShopId)}`),
+        apiJson<AdsChartsResponse>(`/api/ads/charts?shop_id=${encodeURIComponent(selectedShopId)}`),
       ]);
       setAdsStats(st);
       setAdsHistory(hist);
@@ -162,7 +171,7 @@ function DashboardApp() {
     } catch (err) {
       showToast(`Gagal memuat data iklan: ${String(err)}`, "error");
     }
-  }, [adsPeriod, showToast]);
+  }, [adsPeriod, selectedShopId, showToast]);
 
   const loadResiInfo = useCallback(async () => {
     setResiLoading(true);
@@ -229,7 +238,7 @@ function DashboardApp() {
       }>("/api/shopee/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ days: 14 }),
+        body: JSON.stringify({ days: 14, shop_id: selectedShopId }),
       });
       await Promise.all([loadOrdersSection(), loadBookkeepingSection(), loadAdsSection()]);
       const adsInfo = res.ads?.total_campaigns ? ` | Iklan: ${res.ads.total_campaigns} campaign` : "";
@@ -313,15 +322,26 @@ function DashboardApp() {
       }
       showToast(res.message, "success");
       if (res.files && res.files.length > 0) {
-        for (const f of res.files) {
-          await handlePrintResiBle(f, true);
-        }
+        setBulkPreviewFiles(res.files);
       }
       await Promise.all([loadOrdersSection(), loadResiInfo()]);
     } catch (err) {
       showToast(`Gagal atur pengiriman: ${String(err)}`, "error");
     } finally {
       setShippingBulk(false);
+    }
+  };
+
+  const handleConfirmBulkPrint = async (filesToPrint: string[]) => {
+    setBulkPrinting(true);
+    try {
+      for (const f of filesToPrint) {
+        await handlePrintResiBle(f, autoDeleteResi);
+      }
+      setBulkPreviewFiles([]);
+      await Promise.all([loadOrdersSection(), loadResiInfo()]);
+    } finally {
+      setBulkPrinting(false);
     }
   };
 
@@ -449,8 +469,16 @@ function DashboardApp() {
   return (
     <div className="min-h-screen flex flex-col">
       <Header
+        activeTab={activeTab}
+        ordersCount={stats?.total_orders || 0}
+        onSelectTab={setActiveTab}
         syncingLive={syncingLive}
         shopeeStatus={shopeeStatus}
+        selectedShopId={selectedShopId}
+        onChangeSelectedShopId={(id) => {
+          setSelectedShopId(id);
+          setOrderFilters((prev) => ({ ...prev, page: 1 }));
+        }}
         onSyncLive={handleSyncLive}
         onConnectShopee={handleConnectShopee}
         onOpenShopeePage={handleOpenShopeePage}
@@ -461,6 +489,7 @@ function DashboardApp() {
         }}
         onOpenSettingsModal={handleOpenSettings}
         onExportExcel={handleExportExcel}
+        onOpenProductConverter={() => setProductConverterOpen(true)}
       />
 
       <TabNav
@@ -569,6 +598,26 @@ function DashboardApp() {
           setExpenseModalOpen(false);
           setEditingExpense(null);
         }}
+      />
+
+      <ProductConverterModal
+        open={productConverterOpen}
+        onClose={() => setProductConverterOpen(false)}
+        onNotify={(msg, type) => showToast(msg, type)}
+      />
+
+      <BulkPrintPreviewModal
+        open={bulkPreviewFiles.length > 0}
+        files={bulkPreviewFiles}
+        includeCard={includeCard}
+        autoDelete={autoDeleteResi}
+        threshold={resiThreshold}
+        printing={bulkPrinting}
+        onChangeIncludeCard={setIncludeCard}
+        onChangeAutoDelete={setAutoDeleteResi}
+        onChangeThreshold={setResiThreshold}
+        onConfirmPrint={handleConfirmBulkPrint}
+        onClose={() => setBulkPreviewFiles([])}
       />
     </div>
   );

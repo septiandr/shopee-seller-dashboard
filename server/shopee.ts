@@ -14,6 +14,7 @@ export interface ShopeeAuthRow {
   access_token: string;
   refresh_token: string;
   expires_at: number;
+  is_active?: number;
   updated_at: string;
 }
 
@@ -68,8 +69,9 @@ function mapOrderStatusId(status: string): string {
   const map: Record<string, string> = {
     UNPAID: "Belum Bayar",
     READY_TO_SHIP: "Perlu Dikirim",
-    PROCESSED: "Sedang Dikirim",
+    PROCESSED: "Siap Cetak",
     SHIPPED: "Telah Dikirim",
+    TO_CONFIRM_RECEIVE: "Menunggu Diterima",
     COMPLETED: "Selesai",
     IN_CANCEL: "Pembatalan",
     CANCELLED: "Batal",
@@ -78,10 +80,18 @@ function mapOrderStatusId(status: string): string {
   return map[status] || status;
 }
 
-export function getShopeeAuth(): ShopeeAuthRow | null {
+export function getShopeeAuth(shopId?: string): ShopeeAuthRow | null {
   initAllTables();
   const db = getDb();
-  return db.query("SELECT * FROM shopee_auth WHERE id = 1").get() as ShopeeAuthRow | null;
+  if (shopId && shopId !== "all") {
+    return db.query("SELECT * FROM shopee_auth WHERE shop_id = ?").get(shopId) as ShopeeAuthRow | null;
+  }
+  return db.query("SELECT * FROM shopee_auth ORDER BY is_active DESC, id ASC LIMIT 1").get() as ShopeeAuthRow | null;
+}
+
+export function getAllShopeeAuths(): ShopeeAuthRow[] {
+  initAllTables();
+  return getDb().query("SELECT * FROM shopee_auth ORDER BY id ASC").all() as ShopeeAuthRow[];
 }
 
 export function buildAuthUrl(): { url: string; env: string; partner_id: string; redirect_url: string } {
@@ -142,15 +152,24 @@ async function exchangeToken(code: string, shopId: string) {
   }
 
   db.query(`
-    INSERT OR REPLACE INTO shopee_auth (
-      id, env, partner_id, shop_id, shop_name, access_token, refresh_token, expires_at, updated_at
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shopee_auth (
+      env, partner_id, shop_id, shop_name, access_token, refresh_token, expires_at, is_active, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+    ON CONFLICT(shop_id) DO UPDATE SET
+      env = excluded.env,
+      partner_id = excluded.partner_id,
+      shop_name = excluded.shop_name,
+      access_token = excluded.access_token,
+      refresh_token = excluded.refresh_token,
+      expires_at = excluded.expires_at,
+      is_active = 1,
+      updated_at = excluded.updated_at
   `).run(env, partnerId, String(shopId), shopName, data.access_token, data.refresh_token, expiresAt, nowLocalTimestamp());
 
   return { shop_id: shopId, shop_name: shopName, env };
 }
 
-async function ensureValidAccessToken(): Promise<{
+export async function ensureValidAccessToken(shopId?: string): Promise<{
   env: "sandbox" | "live";
   partnerId: string;
   partnerKey: string;
@@ -158,7 +177,7 @@ async function ensureValidAccessToken(): Promise<{
   shopId: string;
   accessToken: string;
 }> {
-  const auth = getShopeeAuth();
+  const auth = getShopeeAuth(shopId);
   if (!auth) {
     throw new Error("Toko Shopee belum terhubung. Klik 'Hubungkan Shopee' terlebih dahulu.");
   }
@@ -202,8 +221,8 @@ async function ensureValidAccessToken(): Promise<{
 
   const expiresAt = nowSec + Number(data.expire_in || 14400);
   getDb()
-    .query("UPDATE shopee_auth SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ? WHERE id = 1")
-    .run(data.access_token, data.refresh_token, expiresAt, nowLocalTimestamp());
+    .query("UPDATE shopee_auth SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ? WHERE shop_id = ?")
+    .run(data.access_token, data.refresh_token, expiresAt, nowLocalTimestamp(), auth.shop_id);
 
   return {
     env,
@@ -215,7 +234,7 @@ async function ensureValidAccessToken(): Promise<{
   };
 }
 
-async function callShopeeGet(
+export async function callShopeeGet(
   apiPath: string,
   params: Record<string, string | number>,
   creds: {
@@ -247,7 +266,7 @@ async function callShopeeGet(
   return (data.response || data) as Record<string, any>;
 }
 
-async function callShopeePost(
+export async function callShopeePost(
   apiPath: string,
   body: Record<string, unknown>,
   creds: {
@@ -284,9 +303,9 @@ async function callShopeePost(
   return (data.response || data) as Record<string, any>;
 }
 
-export async function syncLiveShopeeOrders(days = 14) {
+export async function syncLiveShopeeOrders(days = 14, shopId?: string) {
   initAllTables();
-  const creds = await ensureValidAccessToken();
+  const creds = await ensureValidAccessToken(shopId);
   const config = loadConfig();
   const db = getDb();
 
@@ -344,7 +363,8 @@ export async function syncLiveShopeeOrders(days = 14) {
       hpp_cover_unit = ?, hpp_bolt_unit = ?, total_hpp_cover = ?, total_hpp_bolt = ?,
       total_hpp = ?, profit = ?, margin_pct = ?,
       city = ?, province = ?, raw_address = ?, source_file = ?, imported_at = ?,
-      actual_settlement = COALESCE(?, actual_settlement)
+      actual_settlement = COALESCE(?, actual_settlement),
+      shop_id = ?
     WHERE id = ?
   `);
   const insertStmt = db.query(`
@@ -357,10 +377,10 @@ export async function syncLiveShopeeOrders(days = 14) {
       shopee_promo_fee, shopee_pph22, total_shopee_deductions, net_payout,
       hpp_cover_unit, hpp_bolt_unit, total_hpp_cover, total_hpp_bolt,
       total_hpp, profit, margin_pct, buyer_username, recipient_name, city,
-      province, raw_address, source_file, imported_at, actual_settlement
+      province, raw_address, source_file, imported_at, actual_settlement, shop_id
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
     )
   `);
 
@@ -458,7 +478,7 @@ export async function syncLiveShopeeOrders(days = 14) {
             hppCoverUnit, hppBoltUnit, totalHppCover, totalHppBolt,
             totalHpp, profit, marginPct,
             city, province, rawAddress, "SHOPEE_API_LIVE", importedAt,
-            actualEscrow,
+            actualEscrow, creds.shopId,
             existing.id
           );
           updated++;
@@ -472,7 +492,7 @@ export async function syncLiveShopeeOrders(days = 14) {
             deductions.shopee_promo_fee, deductions.shopee_pph22, deductions.total_shopee_deductions, effectivePayout,
             hppCoverUnit, hppBoltUnit, totalHppCover, totalHppBolt,
             totalHpp, profit, marginPct, buyerUsername, recipientName, city,
-            province, rawAddress, "SHOPEE_API_LIVE", importedAt, actualEscrow
+            province, rawAddress, "SHOPEE_API_LIVE", importedAt, actualEscrow, creds.shopId
           );
           inserted++;
         }
@@ -504,9 +524,9 @@ function ddMmYyyyToSlash(s: string): string {
   return s.replace(/-/g, "/");
 }
 
-export async function syncLiveShopeeAds(days = 14) {
+export async function syncLiveShopeeAds(days = 14, shopId?: string) {
   initAllTables();
-  const creds = await ensureValidAccessToken();
+  const creds = await ensureValidAccessToken(shopId);
   const db = getDb();
 
   // 1. Get all campaign IDs
@@ -592,7 +612,7 @@ export async function syncLiveShopeeAds(days = 14) {
       impressions = ?, clicks = ?, ctr_pct = ?, conversions = ?, direct_conversions = ?,
       units_sold = ?, direct_units_sold = ?, ad_gmv = ?, direct_gmv = ?, ad_spend = ?,
       actual_roas = ?, direct_roas = ?, acos_pct = ?, direct_acos_pct = ?,
-      cpc = ?, cpa = ?, source_file = ?, imported_at = ?
+      cpc = ?, cpa = ?, source_file = ?, imported_at = ?, shop_id = ?
     WHERE id = ?
   `);
   const insertStmt = db.query(`
@@ -602,10 +622,10 @@ export async function syncLiveShopeeAds(days = 14) {
       clicks, ctr_pct, add_to_cart, conversions, direct_conversions,
       units_sold, direct_units_sold, ad_gmv, direct_gmv, ad_spend,
       actual_roas, direct_roas, acos_pct, direct_acos_pct, cpc, cpa,
-      voucher_amount, source_file, imported_at
+      voucher_amount, source_file, imported_at, shop_id
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, 0, ?, ?
+      ?, ?, ?, ?, ?, ?, 0, ?, ?, ?
     )
   `);
 
@@ -666,7 +686,7 @@ export async function syncLiveShopeeAds(days = 14) {
               impressions, clicks, ctrPct, conversions, directConversions,
               unitsSold, directUnitsSold, adGmv, directGmv, expense,
               actualRoas, directRoas, acosPct, directAcosPct,
-              cpc, cpa, "SHOPEE_ADS_API_LIVE", importedAt,
+              cpc, cpa, "SHOPEE_ADS_API_LIVE", importedAt, creds.shopId,
               existing.id
             );
             updated++;
@@ -677,7 +697,7 @@ export async function syncLiveShopeeAds(days = 14) {
               clicks, ctrPct, conversions, directConversions,
               unitsSold, directUnitsSold, adGmv, directGmv, expense,
               actualRoas, directRoas, acosPct, directAcosPct, cpc, cpa,
-              "SHOPEE_ADS_API_LIVE", importedAt
+              "SHOPEE_ADS_API_LIVE", importedAt, creds.shopId
             );
             inserted++;
           }
@@ -697,24 +717,132 @@ export async function syncLiveShopeeAds(days = 14) {
   };
 }
 
+export async function syncAllShopsOrders(days = 14) {
+  const shops = getAllShopeeAuths();
+  if (shops.length === 0) return syncLiveShopeeOrders(days);
+  let totalOrders = 0;
+  let totalInserted = 0;
+  let totalUpdated = 0;
+  const shopResults: unknown[] = [];
+  for (const s of shops) {
+    try {
+      const r = await syncLiveShopeeOrders(days, s.shop_id);
+      totalOrders += r.total_orders || 0;
+      totalInserted += r.inserted || 0;
+      totalUpdated += r.updated || 0;
+      shopResults.push({ shop_id: s.shop_id, shop_name: s.shop_name, ...r });
+    } catch (e) {
+      shopResults.push({ shop_id: s.shop_id, shop_name: s.shop_name, status: "error", message: String(e) });
+    }
+  }
+  return {
+    status: "success",
+    total_orders: totalOrders,
+    inserted: totalInserted,
+    updated: totalUpdated,
+    shops_synced: shopResults,
+  };
+}
+
+export async function syncAllShopsAds(days = 14) {
+  const shops = getAllShopeeAuths();
+  if (shops.length === 0) return syncLiveShopeeAds(days);
+  let totalCampaigns = 0;
+  let totalInserted = 0;
+  let totalUpdated = 0;
+  for (const s of shops) {
+    try {
+      const r = await syncLiveShopeeAds(days, s.shop_id);
+      totalCampaigns += r.total_campaigns || 0;
+      totalInserted += r.inserted || 0;
+      totalUpdated += r.updated || 0;
+    } catch {
+      // continue syncing remaining shops
+    }
+  }
+  return {
+    status: "success",
+    total_campaigns: totalCampaigns,
+    inserted: totalInserted,
+    updated: totalUpdated,
+  };
+}
+
+export async function updateShopeeProductTargetRoas(productId: string, roasTarget: number, shopId?: string) {
+  let targetShopId = shopId;
+  if (!targetShopId) {
+    const row = getDb()
+      .query("SELECT shop_id FROM shopee_ads WHERE product_id = ? AND shop_id != '' LIMIT 1")
+      .get(productId) as { shop_id?: string } | null;
+    targetShopId = row?.shop_id;
+  }
+  const creds = await ensureValidAccessToken(targetShopId);
+  const idResp = await callShopeeGet(
+    "/api/v2/ads/get_product_level_campaign_id_list",
+    { ad_type: "all", offset: 0, limit: 100 },
+    creds
+  );
+  const cids = ((idResp?.campaign_list || []) as { campaign_id: number }[]).map((c) => c.campaign_id);
+  if (cids.length === 0) return { updated_remote: false };
+
+  const infoResp = await callShopeeGet(
+    "/api/v2/ads/get_product_level_campaign_setting_info",
+    { campaign_id_list: cids.join(","), info_type_list: "1,2,3,4" },
+    creds
+  );
+
+  const matching = ((infoResp?.campaign_list || []) as any[]).filter(
+    (c) =>
+      c.common_info?.campaign_status === "ongoing" &&
+      Array.isArray(c.common_info?.item_id_list) &&
+      c.common_info.item_id_list.map(String).includes(String(productId))
+  );
+
+  const updatedCampaigns: number[] = [];
+  for (const camp of matching) {
+    await callShopeePost(
+      "/api/v2/ads/edit_manual_product_ads",
+      {
+        campaign_id: Number(camp.campaign_id),
+        edit_action: "change_roas_target",
+        roas_target: roasTarget,
+        reference_id: crypto.randomUUID(),
+      },
+      creds
+    );
+    updatedCampaigns.push(Number(camp.campaign_id));
+  }
+
+  return { updated_remote: updatedCampaigns.length > 0, campaign_ids: updatedCampaigns };
+}
+
 export async function handleShopeeApi(req: Request, url: URL): Promise<Response | null> {
   const pathname = url.pathname;
   const method = req.method.toUpperCase();
 
   if (pathname === "/api/shopee/status" && method === "GET") {
     const creds = getCredentials();
-    const auth = getShopeeAuth();
+    const shops = getAllShopeeAuths();
+    const auth = shops[0] || null;
     const nowSec = Math.floor(Date.now() / 1000);
     return json({
       configured: Boolean(creds.partnerId && creds.partnerKey),
       env: creds.env,
       partner_id: creds.partnerId,
       redirect_url: creds.redirectUrl,
-      connected: Boolean(auth),
+      connected: shops.length > 0,
       shop_id: auth?.shop_id || null,
       shop_name: auth?.shop_name || null,
       token_valid: auth ? auth.expires_at > nowSec : false,
       updated_at: auth?.updated_at || null,
+      shops: shops.map((s) => ({
+        shop_id: s.shop_id,
+        shop_name: s.shop_name,
+        env: s.env,
+        token_valid: s.expires_at > nowSec,
+        updated_at: s.updated_at,
+        is_active: s.is_active,
+      })),
     });
   }
 
@@ -756,12 +884,13 @@ export async function handleShopeeApi(req: Request, url: URL): Promise<Response 
   }
 
   if (pathname === "/api/shopee/sync" && method === "POST") {
-    const body = await req.json().catch(() => ({})) as { days?: number };
+    const body = await req.json().catch(() => ({})) as { days?: number; shop_id?: string };
     const days = Number(body.days || 14);
-    const result = await syncLiveShopeeOrders(days);
+    const shopId = body.shop_id && body.shop_id !== "all" ? body.shop_id : undefined;
+    const result = shopId ? await syncLiveShopeeOrders(days, shopId) : await syncAllShopsOrders(days);
     let adsResult: Record<string, unknown> | null = null;
     try {
-      adsResult = await syncLiveShopeeAds(days);
+      adsResult = shopId ? await syncLiveShopeeAds(days, shopId) : await syncAllShopsAds(days);
     } catch (e) {
       adsResult = { status: "error", message: String(e) };
     }
@@ -770,147 +899,235 @@ export async function handleShopeeApi(req: Request, url: URL): Promise<Response 
 
   if (pathname === "/api/shopee/disconnect" && method === "POST") {
     initAllTables();
-    getDb().query("DELETE FROM shopee_auth WHERE id = 1").run();
-    return json({ status: "success", message: "Koneksi Shopee diputuskan." });
+    const body = await req.json().catch(() => ({})) as { shop_id?: string };
+    if (body.shop_id) {
+      getDb().query("DELETE FROM shopee_auth WHERE shop_id = ?").run(body.shop_id);
+      return json({ status: "success", message: `Koneksi toko ${body.shop_id} diputuskan.` });
+    }
+    getDb().query("DELETE FROM shopee_auth").run();
+    return json({ status: "success", message: "Semua koneksi Shopee diputuskan." });
   }
 
   if (pathname === "/api/shopee/ship-and-download" && method === "POST") {
     const body = await req.json().catch(() => ({})) as {
       order_sns?: string[];
       method?: "pickup" | "dropoff";
+      shop_id?: string;
     };
-    const orderSns = Array.isArray(body.order_sns) ? body.order_sns.filter(Boolean) : [];
+    const orderSns = Array.isArray(body.order_sns) ? Array.from(new Set(body.order_sns.filter(Boolean))) : [];
     const shipMethod = body.method === "dropoff" ? "dropoff" : "pickup";
 
     if (orderSns.length === 0) {
       return json({ status: "error", message: "Pilih minimal 1 pesanan untuk diatur pengirimannya." }, 400);
     }
 
-    const creds = await ensureValidAccessToken();
-    const shipped: string[] = [];
-    const failed: { order_sn: string; error: string }[] = [];
+    const db = getDb();
+    const defaultShopId =
+      body.shop_id && body.shop_id !== "all" ? body.shop_id : getShopeeAuth()?.shop_id || "";
 
-    for (const orderSn of orderSns) {
-      try {
-        const param = await callShopeeGet("/api/v2/logistics/get_shipping_parameter", { order_sn: orderSn }, creds);
-        const shipPayload: Record<string, unknown> = { order_sn: orderSn };
-
-        if (shipMethod === "pickup" && param?.pickup?.address_list?.length > 0) {
-          const addr = param.pickup.address_list[0];
-          const timeSlot = addr.time_slot_list?.[0]?.pickup_time_id;
-          shipPayload.pickup = {
-            address_id: addr.address_id,
-            ...(timeSlot ? { pickup_time_id: timeSlot } : {}),
-          };
-        } else if (param?.dropoff) {
-          shipPayload.dropoff = {};
-        } else if (param?.pickup?.address_list?.length > 0) {
-          const addr = param.pickup.address_list[0];
-          shipPayload.pickup = { address_id: addr.address_id };
-        }
-
-        await callShopeePost("/api/v2/logistics/ship_order", shipPayload, creds);
-        shipped.push(orderSn);
-      } catch (err) {
-        // If already shipped, still try to download shipping document
-        const msg = String(err);
-        if (msg.toLowerCase().includes("already") || msg.toLowerCase().includes("shipped")) {
-          shipped.push(orderSn);
-        } else {
-          failed.push({ order_sn: orderSn, error: msg });
-        }
-      }
+    // Group orders by shop_id so multi-store bulk ship & print works seamlessly
+    const groupedByShop = new Map<string, { order_sn: string; status: string }[]>();
+    for (const sn of orderSns) {
+      const row = db
+        .query("SELECT shop_id, order_status FROM orders WHERE order_no = ? LIMIT 1")
+        .get(sn) as { shop_id?: string; order_status?: string } | null;
+      const sid = row?.shop_id || defaultShopId;
+      const list = groupedByShop.get(sid) || [];
+      list.push({ order_sn: sn, status: row?.order_status || "" });
+      groupedByShop.set(sid, list);
     }
 
-    if (shipped.length === 0) {
-      return json({
-        status: "error",
-        message: `Gagal mengatur pengiriman: ${failed[0]?.error || "Unknown error"}`,
-        shipped,
-        failed,
-      });
-    }
-
-    // Create shipping document (thermal PDF) in batches of 50
+    const allShipped: string[] = [];
+    const allFailed: { order_sn: string; error: string }[] = [];
     const downloadedFiles: string[] = [];
     fs.mkdirSync(RESI_DIR, { recursive: true });
-
-    for (let i = 0; i < shipped.length; i += 50) {
-      const batch = shipped.slice(i, i + 50);
-      const orderListPayload = await Promise.all(
-        batch.map(async (sn) => {
-          let trackingNumber = "";
-          try {
-            const tr = await callShopeeGet("/api/v2/logistics/get_tracking_number", { order_sn: sn }, creds);
-            trackingNumber = String(tr?.tracking_number || "");
-          } catch {
-            // optional
-          }
-          return {
-            order_sn: sn,
-            ...(trackingNumber ? { tracking_number: trackingNumber } : {}),
-          };
-        })
-      );
-
-      await callShopeePost(
-        "/api/v2/logistics/create_shipping_document",
-        {
-          order_list: orderListPayload,
-          shipping_document_type: "THERMAL_AIR_WAYBILL",
-        },
-        creds
-      );
-
-      // Poll until document is READY
-      await Bun.sleep(1200);
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const resCheck = await callShopeePost(
-          "/api/v2/logistics/get_shipping_document_result",
-          {
-            order_list: batch.map((sn) => ({
-              order_sn: sn,
-              shipping_document_type: "THERMAL_AIR_WAYBILL",
-            })),
-          },
-          creds
-        );
-        const allReady = (resCheck?.result_list || []).every((r: any) => r.status === "READY");
-        if (allReady) break;
-        await Bun.sleep(1000);
-      }
-
-      const pdfBuf = await callShopeePost(
-        "/api/v2/logistics/download_shipping_document",
-        {
-          order_list: batch.map((sn) => ({
-            order_sn: sn,
-            shipping_document_type: "THERMAL_AIR_WAYBILL",
-          })),
-        },
-        creds,
-        true
-      );
-
-      if (Buffer.isBuffer(pdfBuf)) {
-        const fname = `shopee_massal_${Date.now()}_${i + 1}.pdf`;
-        fs.writeFileSync(path.join(RESI_DIR, fname), pdfBuf);
-        downloadedFiles.push(fname);
+    // Remove stale unprinted shopee_massal_*.pdf files so scan never false-warns against old previews
+    for (const oldFile of fs.readdirSync(RESI_DIR)) {
+      if (oldFile.startsWith("shopee_massal_") && oldFile.toLowerCase().endsWith(".pdf")) {
+        try {
+          fs.unlinkSync(path.join(RESI_DIR, oldFile));
+        } catch {
+          // ignore
+        }
       }
     }
 
-    // Update order statuses in local DB
-    const db = getDb();
-    for (const sn of shipped) {
-      db.query("UPDATE orders SET order_status = 'Sedang Dikirim' WHERE order_no = ? AND order_status = 'Perlu Dikirim'").run(sn);
+    for (const [sid, shopOrders] of groupedByShop.entries()) {
+      const creds = await ensureValidAccessToken(sid || undefined);
+      const shippedForShop: string[] = [];
+
+      for (const item of shopOrders) {
+        const orderSn = item.order_sn;
+        if (item.status === "Siap Cetak" || item.status === "Sedang Dikirim") {
+          shippedForShop.push(orderSn);
+          continue;
+        }
+        try {
+          const param = await callShopeeGet("/api/v2/logistics/get_shipping_parameter", { order_sn: orderSn }, creds);
+          const shipPayload: Record<string, unknown> = { order_sn: orderSn };
+
+          if (shipMethod === "pickup" && param?.pickup?.address_list?.length > 0) {
+            const addr = param.pickup.address_list[0];
+            const timeSlot = addr.time_slot_list?.[0]?.pickup_time_id;
+            shipPayload.pickup = {
+              address_id: addr.address_id,
+              ...(timeSlot ? { pickup_time_id: timeSlot } : {}),
+            };
+          } else if (param?.dropoff) {
+            shipPayload.dropoff = {};
+          } else if (param?.pickup?.address_list?.length > 0) {
+            const addr = param.pickup.address_list[0];
+            shipPayload.pickup = { address_id: addr.address_id };
+          }
+
+          await callShopeePost("/api/v2/logistics/ship_order", shipPayload, creds);
+          shippedForShop.push(orderSn);
+        } catch (err) {
+          const msg = String(err);
+          const lower = msg.toLowerCase();
+          if (
+            lower.includes("already") ||
+            lower.includes("shipped") ||
+            lower.includes("processed") ||
+            lower.includes("rescheduling") ||
+            lower.includes("not eligible")
+          ) {
+            shippedForShop.push(orderSn);
+          } else {
+            allFailed.push({ order_sn: orderSn, error: msg });
+          }
+        }
+      }
+
+      if (shippedForShop.length === 0) continue;
+      allShipped.push(...shippedForShop);
+
+      // Mark shipped orders as Siap Cetak immediately so they won't stay stuck as Perlu Dikirim
+      for (const sn of shippedForShop) {
+        db.query("UPDATE orders SET order_status = 'Siap Cetak' WHERE order_no = ? AND order_status IN ('Perlu Dikirim', 'Sedang Dikirim')").run(sn);
+      }
+
+      // Give Shopee a brief moment to generate tracking numbers for newly shipped orders
+      await Bun.sleep(1500);
+
+      // Create shipping document (thermal PDF) in batches of 50
+      for (let i = 0; i < shippedForShop.length; i += 50) {
+        const batch = shippedForShop.slice(i, i + 50);
+        const orderListPayload = await Promise.all(
+          batch.map(async (sn) => {
+            let trackingNumber = "";
+            for (let tTry = 0; tTry < 3; tTry++) {
+              try {
+                const tr = await callShopeeGet("/api/v2/logistics/get_tracking_number", { order_sn: sn }, creds);
+                trackingNumber = String(tr?.tracking_number || "");
+                if (trackingNumber) break;
+              } catch {
+                // retry shortly
+              }
+              await Bun.sleep(800);
+            }
+            return {
+              order_sn: sn,
+              ...(trackingNumber ? { tracking_number: trackingNumber } : {}),
+            };
+          })
+        );
+
+        let docTypeUsed: "THERMAL_AIR_WAYBILL" | "NORMAL_AIR_WAYBILL" = "THERMAL_AIR_WAYBILL";
+        try {
+          await callShopeePost(
+            "/api/v2/logistics/create_shipping_document",
+            {
+              order_list: orderListPayload,
+              shipping_document_type: "THERMAL_AIR_WAYBILL",
+            },
+            creds
+          );
+        } catch {
+          try {
+            docTypeUsed = "NORMAL_AIR_WAYBILL";
+            await callShopeePost(
+              "/api/v2/logistics/create_shipping_document",
+              {
+                order_list: orderListPayload,
+                shipping_document_type: "NORMAL_AIR_WAYBILL",
+              },
+              creds
+            );
+          } catch {
+            // Document may already exist from Seller Centre
+          }
+        }
+
+        await Bun.sleep(1000);
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            const resCheck = await callShopeePost(
+              "/api/v2/logistics/get_shipping_document_result",
+              {
+                order_list: batch.map((sn) => ({
+                  order_sn: sn,
+                  shipping_document_type: docTypeUsed,
+                })),
+              },
+              creds
+            );
+            const allReady = (resCheck?.result_list || []).every((r: any) => r.status === "READY");
+            if (allReady) break;
+          } catch {
+            break;
+          }
+          await Bun.sleep(800);
+        }
+
+        let pdfBuf: unknown = null;
+        try {
+          pdfBuf = await callShopeePost(
+            "/api/v2/logistics/download_shipping_document",
+            {
+              order_list: batch.map((sn) => ({
+                order_sn: sn,
+                shipping_document_type: docTypeUsed,
+              })),
+            },
+            creds,
+            true
+          );
+        } catch {
+          // Fallback: download without forcing document type (uses Seller Centre default)
+          pdfBuf = await callShopeePost(
+            "/api/v2/logistics/download_shipping_document",
+            {
+              order_list: batch.map((sn) => ({ order_sn: sn })),
+            },
+            creds,
+            true
+          );
+        }
+
+        if (Buffer.isBuffer(pdfBuf)) {
+          const fname = `shopee_massal_${creds.shopId}_${Date.now()}_${i + 1}.pdf`;
+          fs.writeFileSync(path.join(RESI_DIR, fname), pdfBuf);
+          downloadedFiles.push(fname);
+        }
+      }
+    }
+
+    if (allShipped.length === 0) {
+      return json({
+        status: "error",
+        message: `Gagal mengatur pengiriman: ${allFailed[0]?.error || "Unknown error"}`,
+        shipped: allShipped,
+        failed: allFailed,
+      });
     }
 
     return json({
       status: "success",
-      shipped,
-      failed,
+      shipped: allShipped,
+      failed: allFailed,
       files: downloadedFiles,
-      message: `Berhasil atur pengiriman ${shipped.length} pesanan & unduh ${downloadedFiles.length} file resi.`,
+      message: `Berhasil atur pengiriman ${allShipped.length} pesanan & unduh ${downloadedFiles.length} file resi.`,
     });
   }
 

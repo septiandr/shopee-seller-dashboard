@@ -5,6 +5,7 @@ import { BASE_DIR, getDb, initAllTables, loadConfig, nowLocalTimestamp, saveConf
 import { importExcelFile, recalculateAllOrders, syncWatchFolder } from "../importers/orders";
 import { importAdsCsvFile, syncAdsWatchFolder, updateAdTargetRoas } from "../importers/ads";
 import { importBalanceReportFile, syncTransaksiWatchFolders } from "../importers/transaksi";
+import { getShopeeAuth, updateShopeeProductTargetRoas } from "../shopee";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -22,6 +23,7 @@ function buildFilterClauses(url: URL) {
   const bolt = url.searchParams.get("bolt") || "all";
   const province = url.searchParams.get("province") || "all";
   const city = url.searchParams.get("city") || "all";
+  const shopId = url.searchParams.get("shop_id") || "all";
   const search = url.searchParams.get("search");
 
   const clauses: string[] = [];
@@ -70,6 +72,10 @@ function buildFilterClauses(url: URL) {
     clauses.push("city = ?");
     params.push(city);
   }
+  if (shopId && shopId.toLowerCase() !== "all") {
+    clauses.push("shop_id = ?");
+    params.push(shopId);
+  }
   if (search && search.trim()) {
     const term = `%${search.trim()}%`;
     clauses.push(`(
@@ -93,6 +99,7 @@ function buildExpenseFilter(url: URL) {
   const date_from = url.searchParams.get("date_from");
   const date_to = url.searchParams.get("date_to");
   const category = url.searchParams.get("category") || "all";
+  const shopId = url.searchParams.get("shop_id") || "all";
   const search = url.searchParams.get("search");
 
   const clauses: string[] = [];
@@ -124,6 +131,10 @@ function buildExpenseFilter(url: URL) {
   if (category && category.toLowerCase() !== "all") {
     clauses.push("category = ?");
     params.push(category);
+  }
+  if (shopId && shopId.toLowerCase() !== "all") {
+    clauses.push("shop_id = ?");
+    params.push(shopId);
   }
   if (search && search.trim()) {
     const term = `%${search.trim()}%`;
@@ -429,6 +440,9 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
   // ==================== SHOPEE ADS REST API ====================
   if (pathname === "/api/ads/stats" && method === "GET") {
     initAllTables();
+    const shopId = url.searchParams.get("shop_id") || "all";
+    const adsWhere = shopId !== "all" ? " WHERE shop_id = ?" : "";
+    const adsParams = shopId !== "all" ? [shopId] : [];
     const row = db.query(`
       SELECT
         COUNT(id) as total_campaign_records,
@@ -440,8 +454,8 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
         COALESCE(SUM(units_sold), 0) as total_units_sold,
         COALESCE(SUM(ad_gmv), 0) as total_ad_gmv,
         COALESCE(SUM(ad_spend), 0) as total_ad_spend
-      FROM shopee_ads
-    `).get() as Record<string, number>;
+      FROM shopee_ads ${adsWhere}
+    `).get(...adsParams) as Record<string, number>;
 
     const total_gmv = row.total_ad_gmv || 0;
     const total_spend = row.total_ad_spend || 0;
@@ -463,6 +477,7 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
     initAllTables();
     const period = url.searchParams.get("period") || "all";
     const productId = url.searchParams.get("product_id") || "all";
+    const shopId = url.searchParams.get("shop_id") || "all";
     const allowedCols = new Set(["period_start", "ad_name", "units_sold", "ad_gmv", "ad_spend", "actual_roas", "target_roas", "acos_pct", "clicks"]);
     let sortBy = url.searchParams.get("sort_by") || "period_start";
     if (!allowedCols.has(sortBy)) sortBy = "period_start";
@@ -478,6 +493,10 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
       clauses.push("product_id = ?");
       params.push(productId);
     }
+    if (shopId !== "all") {
+      clauses.push("shop_id = ?");
+      params.push(shopId);
+    }
     const whereSql = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
 
     const records = db.query(`SELECT * FROM shopee_ads ${whereSql} ORDER BY ${sortBy} ${sortOrder}, id DESC`).all(...params);
@@ -489,6 +508,9 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
 
   if (pathname === "/api/ads/charts" && method === "GET") {
     initAllTables();
+    const shopId = url.searchParams.get("shop_id") || "all";
+    const adsWhere = shopId !== "all" ? " WHERE shop_id = ?" : "";
+    const adsParams = shopId !== "all" ? [shopId] : [];
     const period_trends = db.query(`
       SELECT
         period_raw, period_start,
@@ -497,15 +519,15 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
         SUM(ad_spend) as total_spend,
         ROUND(SUM(ad_gmv) / NULLIF(SUM(ad_spend), 0), 2) as roas,
         ROUND(SUM(ad_spend) * 100.0 / NULLIF(SUM(ad_gmv), 0), 2) as acos_pct
-      FROM shopee_ads
+      FROM shopee_ads ${adsWhere}
       GROUP BY period_raw
       ORDER BY period_start ASC
-    `).all();
+    `).all(...adsParams);
 
     const roas_correlation = db.query(`
       SELECT id, ad_name, period_raw, target_roas, actual_roas, units_sold, ad_gmv, ad_spend
-      FROM shopee_ads ORDER BY actual_roas ASC
-    `).all();
+      FROM shopee_ads ${adsWhere} ORDER BY actual_roas ASC
+    `).all(...adsParams);
 
     const product_performance = db.query(`
       SELECT
@@ -515,10 +537,10 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
         SUM(ad_gmv) as total_gmv,
         SUM(ad_spend) as total_spend,
         ROUND(SUM(ad_gmv) / NULLIF(SUM(ad_spend), 0), 2) as avg_roas
-      FROM shopee_ads
+      FROM shopee_ads ${adsWhere}
       GROUP BY product_id
       ORDER BY total_gmv DESC
-    `).all();
+    `).all(...adsParams);
 
     return json({ period_trends, roas_correlation, product_performance });
   }
@@ -537,7 +559,15 @@ export async function handleLedgerApi(req: Request, url: URL): Promise<Response 
       if (!cfg.product_target_roas) cfg.product_target_roas = {};
       cfg.product_target_roas[String(data.product_id)] = targetRoas;
       saveConfig(cfg);
-      return json({ status: "success", product_id: String(data.product_id), target_roas: targetRoas });
+      let remote: Record<string, unknown> | null = null;
+      if (getShopeeAuth() && targetRoas > 0) {
+        try {
+          remote = await updateShopeeProductTargetRoas(String(data.product_id), targetRoas);
+        } catch (err) {
+          remote = { error: String(err) };
+        }
+      }
+      return json({ status: "success", product_id: String(data.product_id), target_roas: targetRoas, remote });
     }
     if (!data.id) return json({ detail: "Missing ad id or product_id" }, 400);
     return json(updateAdTargetRoas(data.id, targetRoas));

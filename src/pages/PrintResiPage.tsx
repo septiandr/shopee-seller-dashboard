@@ -8,7 +8,7 @@ export function PrintResiPage() {
   const filename = params.get("file") || "";
   const [includeCard, setIncludeCard] = useState(params.get("card") !== "0");
   const [autoDelete, setAutoDelete] = useState(true);
-  const [threshold, setThreshold] = useState(Number(params.get("threshold") || 180));
+  const [threshold, setThreshold] = useState(Number(params.get("threshold") || 150));
   const [style, setStyle] = useState(1);
   const [scan, setScan] = useState<ResiScanResponse | null>(null);
   const [printing, setPrinting] = useState(false);
@@ -111,7 +111,8 @@ export function PrintResiPage() {
             >
               <option value={80}>Gelap 80</option>
               <option value={128}>Gelap 128</option>
-              <option value={180}>Gelap 180 (Default)</option>
+              <option value={150}>Gelap 150 (Default)</option>
+              <option value={180}>Gelap 180</option>
               <option value={210}>Gelap 210</option>
             </select>
           </div>
@@ -128,8 +129,8 @@ export function PrintResiPage() {
             {scan.has_duplicates ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <ShieldCheck className="w-4 h-4 shrink-0" />}
             <div>
               {scan.has_duplicates
-                ? `Ditemukan ${scan.duplicate_count} halaman duplikat (${scan.duplicate_pages.join(", ")})`
-                : `Aman! ${scan.total_pages} halaman resi unik dan siap cetak.`}
+                ? `Ditemukan ${scan.duplicate_count} halaman duplikat / pernah dicetak (Hal ${scan.duplicate_pages.join(", ")})`
+                : `Aman! ${scan.total_pages} halaman resi unik dan siap cetak (tidak ada di riwayat cetak 7 hari terakhir).`}
             </div>
           </div>
         )}
@@ -147,13 +148,24 @@ export function PrintResiPage() {
             const pageNum = idx + 1;
             const pageMeta = scan?.pages?.[idx];
             return (
-              <div key={pageNum} className="bg-white rounded-xl p-3 shadow-lg border border-slate-200 space-y-2">
+              <div
+                key={pageNum}
+                className={`bg-white rounded-xl p-3 shadow-lg border space-y-2 ${
+                  pageMeta?.is_duplicate ? "border-rose-300 ring-2 ring-rose-200" : "border-slate-200"
+                }`}
+              >
                 <div className="flex items-center justify-between text-[11px] font-mono text-slate-500">
                   <span>
                     Hal {pageNum}/{totalPages} • {pageMeta?.tracking_no || "-"}
                   </span>
                   <span>{pageMeta?.recipient || "-"}</span>
                 </div>
+                {pageMeta?.is_duplicate && (
+                  <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+                    <span>{pageMeta.duplicate_reason || pageMeta.history_match || "Resi terdeteksi duplikat"}</span>
+                  </div>
+                )}
                 <img
                   src={`/api/resi/image/${encodeURIComponent(filename)}?card=${includeCard}&threshold=${threshold}&page=${pageNum}&style=${style}`}
                   alt={`Preview halaman ${pageNum}`}

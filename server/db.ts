@@ -258,15 +258,75 @@ export function initAllTables(): void {
     );
 
     CREATE TABLE IF NOT EXISTS shopee_auth (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
       env TEXT NOT NULL DEFAULT 'sandbox',
       partner_id TEXT NOT NULL,
-      shop_id TEXT NOT NULL,
+      shop_id TEXT NOT NULL UNIQUE,
       shop_name TEXT,
       access_token TEXT NOT NULL,
       refresh_token TEXT NOT NULL,
       expires_at INTEGER NOT NULL,
+      is_active INTEGER DEFAULT 1,
       updated_at TEXT DEFAULT (datetime('now', 'localtime'))
     );
+
+    CREATE TABLE IF NOT EXISTS resi_print_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tracking_no TEXT NOT NULL,
+      order_no TEXT,
+      recipient TEXT,
+      filename TEXT NOT NULL,
+      page_num INTEGER DEFAULT 1,
+      printed_at TEXT NOT NULL,
+      deleted_after_print INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_resi_history_tracking ON resi_print_history(tracking_no);
+    CREATE INDEX IF NOT EXISTS idx_resi_history_order ON resi_print_history(order_no);
+    CREATE INDEX IF NOT EXISTS idx_resi_history_printed_at ON resi_print_history(printed_at);
   `);
+
+  // Migrate legacy single-shop shopee_auth (with CHECK (id = 1)) to multi-shop schema
+  const authTableDef = db
+    .query("SELECT sql FROM sqlite_master WHERE type='table' AND name='shopee_auth'")
+    .get() as { sql?: string } | null;
+  if (authTableDef?.sql && authTableDef.sql.includes("CHECK")) {
+    db.exec(`
+      CREATE TABLE shopee_auth_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        env TEXT NOT NULL DEFAULT 'sandbox',
+        partner_id TEXT NOT NULL,
+        shop_id TEXT NOT NULL UNIQUE,
+        shop_name TEXT,
+        access_token TEXT NOT NULL,
+        refresh_token TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        is_active INTEGER DEFAULT 1,
+        updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+      );
+      INSERT INTO shopee_auth_new (env, partner_id, shop_id, shop_name, access_token, refresh_token, expires_at, is_active, updated_at)
+      SELECT env, partner_id, shop_id, shop_name, access_token, refresh_token, expires_at, 1, updated_at FROM shopee_auth;
+      DROP TABLE shopee_auth;
+      ALTER TABLE shopee_auth_new RENAME TO shopee_auth;
+    `);
+  }
+
+  // Ensure shop_id column exists on orders, shopee_ads, balance_transactions, expenses
+  for (const tbl of ["orders", "shopee_ads", "balance_transactions", "expenses"]) {
+    const cols = (db.query(`PRAGMA table_info(${tbl})`).all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("shop_id")) {
+      db.exec(`ALTER TABLE ${tbl} ADD COLUMN shop_id TEXT DEFAULT ''`);
+    }
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_orders_shop_id ON orders(shop_id);
+    CREATE INDEX IF NOT EXISTS idx_ads_shop_id ON shopee_ads(shop_id);
+  `);
+
+  // Backfill existing unlabeled rows to the primary connected shop_id if available
+  const firstShop = db.query("SELECT shop_id FROM shopee_auth ORDER BY id ASC LIMIT 1").get() as { shop_id: string } | null;
+  if (firstShop?.shop_id) {
+    for (const tbl of ["orders", "shopee_ads", "balance_transactions", "expenses"]) {
+      db.query(`UPDATE ${tbl} SET shop_id = ? WHERE shop_id IS NULL OR shop_id = ''`).run(firstShop.shop_id);
+    }
+  }
 }

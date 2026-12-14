@@ -3,7 +3,8 @@ import path from "node:path";
 import { BASE_DIR, initAllTables, loadConfig } from "./db";
 import { handleLedgerApi } from "./routes/ledger";
 import { handleResiApi } from "./resi";
-import { getShopeeAuth, handleShopeeApi, syncLiveShopeeAds, syncLiveShopeeOrders } from "./shopee";
+import { getShopeeAuth, handleShopeeApi, syncAllShopsAds, syncAllShopsOrders } from "./shopee";
+import { handleProductConverterApi } from "./product_converter";
 
 initAllTables();
 
@@ -16,8 +17,8 @@ const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 setInterval(async () => {
   if (!getShopeeAuth()) return;
   try {
-    const ordersRes = await syncLiveShopeeOrders(14);
-    const adsRes = await syncLiveShopeeAds(14);
+    const ordersRes = await syncAllShopsOrders(14);
+    const adsRes = await syncAllShopsAds(14);
     console.log(`[Auto-Sync] Orders: ${ordersRes.total_orders}, Ads: ${adsRes.total_campaigns} campaigns`);
   } catch (err) {
     console.error("[Auto-Sync] Error:", err);
@@ -36,6 +37,9 @@ const server = Bun.serve({
       try {
         const resiResp = await handleResiApi(req, url);
         if (resiResp) return resiResp;
+
+        const productConvResp = await handleProductConverterApi(req, url);
+        if (productConvResp) return productConvResp;
 
         const shopeeResp = await handleShopeeApi(req, url);
         if (shopeeResp) return shopeeResp;
